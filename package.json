@@ -1,0 +1,9 @@
+{
+  "name": "tiktok-roulette",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Новогодняя рулетка для розыгрышей в TikTok эфире: сайт-пульт и виджет (GitHub Pages)",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

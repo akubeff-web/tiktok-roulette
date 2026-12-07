@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Рулетка — виджет</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  html, body { overflow: hidden; }
+  body.transparent { background: transparent; }
+  .w { position: relative; z-index: 1; height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 3vmin; gap: 2vmin; }
+  .names-box { flex: 1 1 auto; min-height: 0; width: 100%; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+  .names-box .names { max-height: 100%; }
+
+  /* names only */
+  body.v-names .stage-box, body.v-names .w-title { display: none; }
+
+  /* compact roulette + names */
+  .w-title { font-weight: 800; letter-spacing: .26em; font-size: clamp(14px, 3.4vmin, 32px); text-transform: uppercase; text-shadow: 0 0 20px rgba(200, 235, 255, .35); }
+  .stage-box { position: relative; flex: 0 0 auto; width: 100%; height: 52vh; display: flex; align-items: center; justify-content: center; }
+  .stage-box .roulette { height: 100%; }
+  .stage-box .wheel-wrap { width: auto; height: 100%; }
+  .stage-box .tape-wrap { --tape-h: clamp(90px, 17vh, 160px); }
+  .stage-box .result { bottom: 0; padding: 10px 22px; min-width: 50%; }
+  .stage-box .result b { font-size: clamp(18px, 4vmin, 34px); }
+  body.v-roulette .names-box { align-items: flex-start; }
+
+  .conn { position: fixed; bottom: 6px; right: 8px; font-size: 11px; color: #ff8d97; z-index: 3; display: none; font-family: system-ui; }
+  .nolink { color: var(--muted); font-size: 18px; text-align: center; margin: auto; }
+</style>
+</head>
+<body>
+<canvas id="snow"></canvas>
+<div class="w">
+  <div class="w-title" id="title"></div>
+  <div class="stage-box">
+    <div class="roulette" id="stage"></div>
+    <div class="result" id="result"></div>
+  </div>
+  <div class="names-box" id="namesBox"><div class="names" id="names"></div></div>
+</div>
+<div class="conn" id="conn">нет связи…</div>
+<script src="core.js"></script>
+<script src="relay.js"></script>
+<script src="roulette.js"></script>
+<script>
+  const params = new URLSearchParams(location.search);
+  const viewMode = params.get('view') === 'roulette' ? 'roulette' : 'names';
+  document.body.classList.add('v-' + viewMode);
+  if (params.get('bg') === 'transparent') document.body.classList.add('transparent');
+  const wantSnow = params.has('snow') ? params.get('snow') !== '0' : viewMode === 'roulette';
+  if (!wantSnow) document.getElementById('snow').remove();
+</script>
+<script src="snow.js"></script>
+<script>
+  const room = params.get('room');
+  const namesEl = document.getElementById('names');
+  const box = document.getElementById('namesBox');
+  const conn = document.getElementById('conn');
+  let raw = null;          // last received state (unsettled)
+  let prevOut = new Set();
+  let settleTimer = null;
+
+  const view = viewMode === 'roulette'
+    ? new RouletteView({ stage: document.getElementById('stage'), list: null, result: document.getElementById('result') })
+    : null;
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function fitNames() {
+    let lo = 10, hi = viewMode === 'names' ? 120 : 64;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      namesEl.style.fontSize = mid + 'px';
+      if (namesEl.scrollHeight <= box.clientHeight && namesEl.scrollWidth <= box.clientWidth) lo = mid; else hi = mid;
+    }
+    namesEl.style.fontSize = lo + 'px';
+  }
+
+  function render() {
+    if (!raw) return;
+    const s = RouletteCore.settle(raw);
+    document.getElementById('title').textContent = s.title;
+    const outNow = new Set(s.participants.filter((p) => p.out).map((p) => p.name));
+    namesEl.innerHTML = s.participants.map((p) => {
+      const cls = ['name'];
+      if (p.out) cls.push('out');
+      if (p.out && !prevOut.has(p.name)) cls.push('just-out');
+      if (s.winner === p.name) cls.push('winner');
+      return `<span class="${cls.join(' ')}">${esc(p.name)}</span>`;
+    }).join('');
+    prevOut = outNow;
+    fitNames();
+    if (view) view.update({ ...s, serverNow: Date.now() });
+
+    clearTimeout(settleTimer);
+    if (raw.spin && !raw.spin.done && Date.now() < raw.spin.endsAt) {
+      settleTimer = setTimeout(render, raw.spin.endsAt - Date.now() + 20);
+    }
+  }
+
+  function receive(text, { live }) {
+    let next;
+    try { next = RouletteCore.decode(text, { live }); } catch { return; }
+    // the same spin may arrive twice (local channel + relay): keep the first timing
+    if (raw && raw.spin && next.spin && raw.spin.id === next.spin.id) {
+      next.spin.startedAt = raw.spin.startedAt;
+      next.spin.endsAt = raw.spin.endsAt;
+    }
+    raw = next;
+    render();
+  }
+
+  if (!room) {
+    document.querySelector('.w').innerHTML = '<div class="nolink">Открой ссылку на виджет из пульта</div>';
+  } else {
+    new Relay(room, params.get('relay')).subscribe(receive, (ok) => { conn.style.display = ok ? 'none' : 'block'; });
+    window.addEventListener('resize', fitNames);
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Розыгрыш — видео для TikTok</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .wrap { display: grid; grid-template-columns: 400px auto; gap: 30px; justify-content: center; padding: 40px 24px; align-items: start; }
+  @media (max-width: 900px) { .wrap { grid-template-columns: 1fr; } }
+  .panel { background: rgba(12, 12, 14, .92); border: 1px solid var(--line); border-radius: 16px; padding: 22px 18px 18px; display: flex; flex-direction: column; gap: 14px; }
+  .panel h1 { margin: 0; font-size: 22px; }
+  .panel h2 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .14em; color: var(--muted); font-weight: 600; }
+  .hint { font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .mode { text-align: left; border: 1px solid var(--line); background: #08080a; border-radius: 12px; padding: 12px; cursor: pointer; }
+  .mode.on { border-color: var(--ice); background: #0d141b; }
+  .mode b { display: block; font-size: 14px; margin-bottom: 3px; }
+  .mode span { font-size: 12px; color: var(--muted); }
+  .row { display: flex; gap: 8px; }
+  .row .btn { flex: 1; }
+  .rec { font-size: 17px; padding: 15px; letter-spacing: .08em; }
+  .screen { height: min(86vh, 960px); aspect-ratio: 9 / 16; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: #000; }
+  .screen canvas { width: 100%; height: 100%; display: block; }
+  .status { font-size: 14px; min-height: 20px; }
+  .status.rec-on::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--red); margin-right: 8px; animation: glow 1s infinite; --c: #ff2d3f; }
+  a.dl { color: var(--gold); }
+</style>
+</head>
+<body>
+<canvas id="snow"></canvas>
+<div class="wrap layer">
+  <div class="panel snowy">
+    <h1>Видео розыгрыша</h1>
+    <div class="hint">Сайт сам прокрутит колесо и скачает вертикальное видео 1080×1920. Его можно сразу выложить в TikTok, эфир не нужен.</div>
+
+    <h2>Заголовок</h2>
+    <input class="input" id="title" maxlength="30" value="Розыгрыш">
+    <h2>Подпись (необязательно)</h2>
+    <input class="input" id="prize" maxlength="40" placeholder="например: итоги новогоднего розыгрыша">
+    <div class="hint">Не пиши в видео «звёзды», «монеты», «Telegram», деньги и т.п. — TikTok за это ограничивает аккаунт.</div>
+
+    <h2>Как выбирать</h2>
+    <div class="modes">
+      <button class="mode on" data-elim="false"><b>Один прокрут</b><span>сразу победитель</span></button>
+      <button class="mode" data-elim="true"><b>На выбывание</b><span>выбивает по одному</span></button>
+    </div>
+
+    <h2>Участники</h2>
+    <textarea class="input" id="names" placeholder="Каждый ник с новой строки или через запятую"></textarea>
+    <div class="row"><button class="btn" id="preview">Предпросмотр</button></div>
+    <button class="btn primary rec" id="record">● ЗАПИСАТЬ ВИДЕО</button>
+    <div class="status" id="status"></div>
+    <div class="hint">Пока идёт запись, не сворачивай вкладку и не переключайся на другую — иначе браузер остановит анимацию.</div>
+    <div class="error" id="err"></div>
+  </div>
+  <div class="screen"><canvas id="video"></canvas></div>
+</div>
+<script src="core.js"></script>
+<script src="snow.js"></script>
+<script src="video.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const draw = new VideoDraw($('video'));
+  let elimination = false;
+  let busy = false;
+
+  const saved = JSON.parse(localStorage.getItem('tkr.video') || '{}');
+  if (saved.names) $('names').value = saved.names;
+  if (saved.title) $('title').value = saved.title;
+  if (saved.prize) $('prize').value = saved.prize;
+  if (saved.elimination) elimination = true;
+
+  function syncModes() {
+    document.querySelectorAll('.mode').forEach((b) => b.classList.toggle('on', (b.dataset.elim === 'true') === elimination));
+  }
+  document.querySelectorAll('.mode').forEach((b) => b.onclick = () => { elimination = b.dataset.elim === 'true'; syncModes(); save(); });
+  syncModes();
+
+  function names() { return RouletteCore.cleanNames($('names').value.split(/[\n,;]+/)); }
+  function save() {
+    localStorage.setItem('tkr.video', JSON.stringify({ names: $('names').value, title: $('title').value, prize: $('prize').value, elimination }));
+  }
+  function load() {
+    save();
+    draw.reset(names(), $('title').value.trim() || 'Розыгрыш', $('prize').value.trim());
+  }
+  ['names', 'title', 'prize'].forEach((id) => $(id).addEventListener('input', () => { if (!busy) load(); }));
+  load();
+
+  function setBusy(on) {
+    busy = on;
+    ['preview', 'record', 'names', 'title', 'prize'].forEach((id) => { $(id).disabled = on; });
+  }
+
+  async function run(withRecording) {
+    $('err').textContent = '';
+    if (names().length < 2) return void ($('err').textContent = 'Нужно минимум 2 участника');
+    load();
+    setBusy(true);
+    $('status').className = 'status' + (withRecording ? ' rec-on' : '');
+    $('status').textContent = withRecording ? 'Идёт запись…' : 'Предпросмотр…';
+    const play = () => draw.play({ elimination });
+    try {
+      if (!withRecording) {
+        const w = await play();
+        $('status').textContent = 'Победитель: ' + w;
+        return;
+      }
+      let winner;
+      const blob = await recordVideo($('video'), async () => { winner = await play(); });
+      const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `rozygrysh-${new Date().toISOString().slice(0, 10)}.${ext}`;
+      a.click();
+      $('status').className = 'status';
+      $('status').innerHTML = `Готово! Победитель: <b></b>. Видео скачано (${ext.toUpperCase()}). <a class="dl" href="${url}" download="${a.download}">Скачать ещё раз</a>`;
+      $('status').querySelector('b').textContent = winner;
+    } catch (e) {
+      $('err').textContent = e.message;
+      $('status').textContent = '';
+    } finally {
+      setBusy(false);
+    }
+  }
+  $('preview').onclick = () => run(false);
+  $('record').onclick = () => run(true);
+</script>
+</body>
+</html>

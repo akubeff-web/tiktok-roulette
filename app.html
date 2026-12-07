@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Рулетка — пульт</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .top { position: relative; display: flex; align-items: center; justify-content: space-between; padding: 16px 24px 20px; border-bottom: 1px solid var(--line); background: rgba(0,0,0,.65); backdrop-filter: blur(6px); }
+  .top b { letter-spacing: .2em; font-size: 14px; }
+  .top .who { color: var(--muted); font-size: 14px; display: flex; gap: 14px; align-items: center; }
+  .grid { display: grid; grid-template-columns: 400px 1fr; gap: 28px 22px; padding: 34px 24px 24px; align-items: start; }
+  @media (max-width: 920px) { .grid { grid-template-columns: 1fr; } }
+  .col { display: flex; flex-direction: column; gap: 28px; }
+  .panel { background: rgba(12, 12, 14, .92); border: 1px solid var(--line); border-radius: 16px; padding: 20px 18px 18px; display: flex; flex-direction: column; gap: 14px; }
+  .panel h2 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .14em; color: var(--muted); font-weight: 600; }
+  .link-row { display: flex; gap: 8px; }
+  .link-row .input { flex: 1; min-width: 0; font-size: 12px; }
+  .link-row .btn { padding: 8px 12px; font-size: 13px; }
+  .hint { font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .hint code { color: var(--ice); }
+  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .mode { text-align: left; border: 1px solid var(--line); background: #08080a; border-radius: 12px; padding: 12px; cursor: pointer; transition: border-color .15s, background .15s; }
+  .mode:hover { border-color: #3a3a42; }
+  .mode.on { border-color: var(--ice); background: #0d141b; }
+  .mode b { display: block; font-size: 14px; margin-bottom: 3px; }
+  .mode span { font-size: 12px; color: var(--muted); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .row .btn { flex: 1; }
+  .spin-btn { font-size: 18px; padding: 16px; letter-spacing: .12em; }
+  .stage-box { position: relative; display: flex; align-items: center; justify-content: center; min-height: 460px; }
+  .stage-box .wheel-wrap { --wheel-size: 480px; }
+  .stats { color: var(--muted); font-size: 13px; }
+  .status { font-size: 12px; color: var(--muted); }
+  .status.bad { color: #ff8d97; }
+  .key { font-family: ui-monospace, monospace; color: var(--ice); user-select: all; }
+</style>
+</head>
+<body>
+<canvas id="snow"></canvas>
+<div class="layer">
+  <div class="top">
+    <b>НОВОГОДНЯЯ РУЛЕТКА · ПУЛЬТ</b>
+    <div class="who"><a class="btn" href="video.html" style="text-decoration:none">Видео без эфира</a><span id="who"></span><button class="btn" id="logout">Выйти</button></div>
+    <div class="garland" id="garland"></div>
+  </div>
+  <div class="grid">
+    <div class="col">
+      <div class="panel snowy">
+        <h2>Виджет · только ники</h2>
+        <div class="link-row">
+          <input class="input" id="link1" readonly>
+          <button class="btn" data-copy="link1">Копировать</button>
+          <a class="btn" id="open1" target="_blank" rel="noopener">Открыть</a>
+        </div>
+        <h2>Виджет · рулетка + ники (компактный)</h2>
+        <div class="link-row">
+          <input class="input" id="link2" readonly>
+          <button class="btn" data-copy="link2">Копировать</button>
+          <a class="btn" id="open2" target="_blank" rel="noopener">Открыть</a>
+        </div>
+        <div class="hint">
+          TikTok Live Studio → «Добавить источник» → «Ссылка» (или OBS → «Браузер»).
+          Добавь к ссылке <code>&amp;bg=transparent</code> для прозрачного фона.
+        </div>
+        <div class="status" id="status">виджет: ждёт изменений</div>
+        <div class="hint">Ключ аккаунта (войти с другого устройства): <span class="key" id="key"></span></div>
+      </div>
+
+      <div class="panel snowy">
+        <h2>Название</h2>
+        <input class="input" id="title" maxlength="40" placeholder="РОЗЫГРЫШ">
+        <h2>Рулетка</h2>
+        <div class="modes">
+          <button class="mode" data-wheel="wheel" data-elim="false"><b>Колесо</b><span>один победитель</span></button>
+          <button class="mode" data-wheel="wheel" data-elim="true"><b>Колесо · выбывание</b><span>выбивает по одному</span></button>
+          <button class="mode" data-wheel="tape" data-elim="false"><b>Лента</b><span>один победитель</span></button>
+          <button class="mode" data-wheel="tape" data-elim="true"><b>Лента · выбывание</b><span>выбивает по одному</span></button>
+        </div>
+      </div>
+
+      <div class="panel snowy">
+        <h2>Участники</h2>
+        <textarea class="input" id="names" placeholder="Каждый ник с новой строки или через запятую"></textarea>
+        <div class="row">
+          <button class="btn" id="save">Сохранить список</button>
+          <button class="btn danger" id="clear">Очистить</button>
+        </div>
+        <div class="error" id="err"></div>
+      </div>
+    </div>
+
+    <div class="panel snowy">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h2>Эфир</h2>
+        <span class="stats" id="stats"></span>
+      </div>
+      <div class="stage-box">
+        <div class="roulette" id="stage"></div>
+        <div class="result" id="result"></div>
+      </div>
+      <div class="row"><button class="btn primary spin-btn" id="spin">КРУТИТЬ</button></div>
+      <div class="row">
+        <button class="btn" id="reset">Вернуть всех в игру</button>
+        <button class="btn" id="resend">Обновить виджет</button>
+      </div>
+      <div class="hint">Пробел — крутить. Клик по нику — выбить / вернуть вручную.</div>
+      <div class="plist" id="list"></div>
+    </div>
+  </div>
+</div>
+<script src="core.js"></script>
+<script src="relay.js"></script>
+<script src="snow.js"></script>
+<script src="roulette.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const C = RouletteCore;
+  const room = JSON.parse(localStorage.getItem('tkr.room') || 'null');
+  if (!room) location.replace('index.html');
+
+  const params = new URLSearchParams(location.search);
+  const relayBase = params.get('relay') || localStorage.getItem('tkr.relay') || '';
+  if (params.get('relay')) localStorage.setItem('tkr.relay', relayBase);
+  const relay = new Relay(room.id, relayBase);
+  const STORE = 'tkr.state.' + room.id;
+
+  let state = JSON.parse(localStorage.getItem(STORE) || 'null');
+  const fresh = !state;
+  if (!state) state = C.emptyState();
+  let namesDirty = false;
+  let settleTimer = null;
+
+  // garland
+  $('garland').innerHTML = '<i class="bulb"></i>'.repeat(Math.max(12, Math.round(innerWidth / 46)));
+
+  // widget links
+  const base = new URL('widget.html', location.href);
+  base.searchParams.set('room', room.id);
+  if (relayBase) base.searchParams.set('relay', relayBase);
+  const l2 = new URL(base); l2.searchParams.set('view', 'roulette');
+  $('link1').value = $('open1').href = base.href;
+  $('link2').value = $('open2').href = l2.href;
+  $('who').textContent = room.name;
+  $('key').textContent = room.id;
+
+  const err = (m) => { $('err').textContent = m || ''; if (m) setTimeout(() => { if ($('err').textContent === m) $('err').textContent = ''; }, 4000); };
+
+  const view = new RouletteView({
+    stage: $('stage'), list: $('list'), result: $('result'),
+    onChipClick: (name) => {
+      if (C.isSpinning(state)) return err('Рулетка ещё крутится');
+      state.spin = null;
+      const p = state.participants.find((x) => x.name === name);
+      if (p) p.out = !p.out;
+      const left = state.participants.filter((x) => !x.out);
+      state.winner = state.elimination && left.length === 1 ? left[0].name : null;
+      commit();
+    },
+  });
+
+  let pubTimer = null;
+  function publish(now) {
+    clearTimeout(pubTimer);
+    const send = () => relay.publish(C.encode(state))
+      .then(() => { $('status').textContent = 'виджет: обновлён ' + new Date().toLocaleTimeString(); $('status').className = 'status'; })
+      .catch(() => { $('status').textContent = 'виджет: нет связи с сервером передачи, повтори'; $('status').className = 'status bad'; });
+    if (now) send(); else pubTimer = setTimeout(send, 400);
+  }
+
+  function commit(publishNow) {
+    localStorage.setItem(STORE, JSON.stringify(state));
+    render();
+    publish(publishNow);
+  }
+
+  function scheduleSettle() {
+    clearTimeout(settleTimer);
+    if (!state.spin || state.spin.done) return;
+    settleTimer = setTimeout(() => {
+      state = C.settle(state);
+      commit(true);
+    }, Math.max(0, state.spin.endsAt - Date.now()));
+  }
+
+  function render() {
+    view.update({ ...state, serverNow: Date.now() });
+    document.querySelectorAll('.mode').forEach((b) => b.classList.toggle('on', b.dataset.wheel === state.wheel && (b.dataset.elim === 'true') === state.elimination));
+    if (document.activeElement !== $('title')) $('title').value = state.title;
+    if (!namesDirty && document.activeElement !== $('names')) $('names').value = state.participants.map((p) => p.name).join('\n');
+    const alive = C.alive(state).length;
+    $('stats').textContent = `всего ${state.participants.length} · в игре ${alive}`;
+    $('spin').disabled = C.isSpinning(state) || alive < 2;
+    $('spin').textContent = state.winner && alive < 2 ? 'ЕСТЬ ПОБЕДИТЕЛЬ' : 'КРУТИТЬ';
+  }
+
+  $('names').addEventListener('input', () => { namesDirty = true; });
+  document.querySelectorAll('[data-copy]').forEach((b) => b.onclick = async () => {
+    const input = $(b.dataset.copy);
+    try { await navigator.clipboard.writeText(input.value); } catch { input.select(); document.execCommand('copy'); }
+    b.textContent = 'Скопировано';
+    setTimeout(() => { b.textContent = 'Копировать'; }, 1500);
+  });
+  $('logout').onclick = () => {
+    if (!confirm('Выйти? Запомни ключ, чтобы вернуться: ' + room.id)) return;
+    localStorage.removeItem('tkr.room');
+    location.href = 'index.html';
+  };
+
+  document.querySelectorAll('.mode').forEach((b) => b.onclick = () => {
+    if (C.isSpinning(state)) return err('Рулетка ещё крутится');
+    state.wheel = b.dataset.wheel;
+    state.elimination = b.dataset.elim === 'true';
+    state.spin = null;
+    commit();
+  });
+  $('title').onchange = () => { state.title = $('title').value.trim().slice(0, 40) || 'РОЗЫГРЫШ'; commit(); };
+
+  $('save').onclick = () => {
+    if (C.isSpinning(state)) return err('Рулетка ещё крутится');
+    C.setParticipants(state, $('names').value.split(/[\n,;]+/));
+    namesDirty = false;
+    commit();
+  };
+  $('clear').onclick = () => {
+    if (!confirm('Удалить всех участников?')) return;
+    C.setParticipants(state, []);
+    namesDirty = false;
+    $('names').value = '';
+    commit();
+  };
+  $('spin').onclick = () => {
+    try { C.startSpin(state); } catch (e) { return err(e.message); }
+    commit(true);
+    scheduleSettle();
+  };
+  $('reset').onclick = () => {
+    if (C.isSpinning(state)) return err('Рулетка ещё крутится');
+    state.participants.forEach((p) => { p.out = false; });
+    state.winner = null;
+    state.spin = null;
+    commit();
+  };
+  $('resend').onclick = () => publish(true);
+  document.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && !['TEXTAREA', 'INPUT'].includes(document.activeElement.tagName)) { e.preventDefault(); $('spin').click(); }
+  });
+
+  // a spin interrupted by a page reload
+  if (state.spin && !state.spin.done) { state = C.settle(state); if (!state.spin.done) scheduleSettle(); }
+  render();
+
+  // logged in by key on a new device: pull the last state from the relay
+  if (fresh) {
+    const stop = relay.subscribe((text, { live }) => {
+      if (live) return;
+      try { state = C.settle(C.decode(text)); localStorage.setItem(STORE, JSON.stringify(state)); render(); } catch {}
+    });
+    setTimeout(stop, 4000);
+  }
+</script>
+</body>
+</html>

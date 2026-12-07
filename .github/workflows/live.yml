@@ -1,0 +1,35 @@
+name: Live roulette
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  serve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Start server
+        run: |
+          node server.js > server.log 2>&1 &
+          for i in $(seq 1 20); do curl -fs localhost:3000/ >/dev/null && break; sleep 1; done
+      - name: Start tunnel
+        run: |
+          curl -fsSL -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x cloudflared
+          ./cloudflared tunnel --no-autoupdate --url http://localhost:3000 > tunnel.log 2>&1 &
+          for i in $(seq 1 40); do
+            URL=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' tunnel.log | head -1)
+            [ -n "$URL" ] && break; sleep 1
+          done
+          [ -n "$URL" ] || { cat tunnel.log; exit 1; }
+          echo "ROULETTE_URL=$URL" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Roulette URL::$URL"
+      - name: Keep alive for 55 minutes
+        run: sleep 3300

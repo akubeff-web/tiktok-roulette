@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Рулетка</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;color:#fff}
+  body.clear{background:transparent}
+  canvas{position:fixed;inset:0;width:100%;height:100%}
+  #title{position:fixed;top:2.2vmin;left:0;right:0;text-align:center;font-size:3.4vmin;letter-spacing:.35em;text-transform:uppercase;color:#8a8a8a}
+  #sub{position:fixed;top:7vmin;left:0;right:0;text-align:center;font-size:2.2vmin;color:#555}
+  #big{position:fixed;left:0;right:0;bottom:3vmin;text-align:center;min-height:12vmin;transition:opacity .4s,transform .4s;opacity:0;transform:translateY(2vmin)}
+  #big.on{opacity:1;transform:none}
+  #big small{display:block;font-size:2.4vmin;letter-spacing:.3em;text-transform:uppercase;color:#8a8a8a;margin-bottom:.6vmin}
+  #big b{font-size:7vmin;font-weight:700;letter-spacing:.02em}
+  #big.win b{text-shadow:0 0 4vmin rgba(255,255,255,.55)}
+  #empty{position:fixed;inset:0;display:none;align-items:center;justify-content:center;color:#555;font-size:3vmin}
+</style></head><body>
+<canvas id="snow"></canvas><canvas id="wheel"></canvas>
+<div id="title"></div><div id="sub"></div>
+<div id="big"><small></small><b></b></div>
+<div id="empty">Жду рулетку…</div>
+<script>
+const key = location.pathname.split('/').pop();
+const q = new URLSearchParams(location.search);
+if (q.get('bg') === 'clear') document.body.classList.add('clear');
+const $ = id => document.getElementById(id);
+const wc = $('wheel'), sc = $('snow');
+const wx = wc.getContext('2d'), sx = sc.getContext('2d');
+let W, H, dpr;
+function resize() {
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  for (const c of [wc, sc]) { c.width = W * dpr; c.height = H * dpr; }
+  draw();
+}
+addEventListener('resize', resize);
+
+// ---- snow ----
+const flakes = Array.from({ length: 110 }, () => ({
+  x: Math.random(), y: Math.random(), r: .6 + Math.random() * 1.6,
+  v: .015 + Math.random() * .04, s: Math.random() * 6.28, a: .25 + Math.random() * .5,
+}));
+let lastT = performance.now();
+function snow(t) {
+  const dt = Math.min((t - lastT) / 1000, .05); lastT = t;
+  sx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  sx.clearRect(0, 0, W, H);
+  for (const f of flakes) {
+    f.y += f.v * dt; f.s += dt * .8;
+    if (f.y > 1.02) { f.y = -.02; f.x = Math.random(); }
+    sx.globalAlpha = f.a; sx.fillStyle = '#fff';
+    sx.beginPath(); sx.arc((f.x + Math.sin(f.s) * .012) * W, f.y * H, f.r, 0, 6.283); sx.fill();
+  }
+  requestAnimationFrame(snow);
+}
+requestAnimationFrame(snow);
+
+// ---- wheel ----
+let wheel = null, rot = 0, spinning = false, hi = -1;
+const SHADES = ['#161616', '#232323', '#1c1c1c', '#2c2c2c'];
+
+function draw() {
+  if (!W) return;
+  wx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  wx.clearRect(0, 0, W, H);
+  const n = wheel ? wheel.entries.length : 0;
+  $('empty').style.display = wheel ? 'none' : 'flex';
+  if (!wheel) return;
+  const cx = W / 2, cy = H / 2 + H * .01;
+  const R = Math.min(W, H) * .4;
+  const a = Math.PI * 2 / n;
+
+  // glow ring
+  const g = wx.createRadialGradient(cx, cy, R * .95, cx, cy, R * 1.12);
+  g.addColorStop(0, 'rgba(255,255,255,.14)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  wx.fillStyle = g; wx.beginPath(); wx.arc(cx, cy, R * 1.12, 0, 6.283); wx.fill();
+
+  wx.save(); wx.translate(cx, cy); wx.rotate(rot * Math.PI / 180 - Math.PI / 2);
+  for (let i = 0; i < n; i++) {
+    wx.beginPath(); wx.moveTo(0, 0); wx.arc(0, 0, R, i * a, (i + 1) * a); wx.closePath();
+    wx.fillStyle = i === hi ? '#f4f4f4' : SHADES[(i % 2) + (n % 2 && i === n - 1 ? 2 : 0)];
+    wx.fill();
+    wx.strokeStyle = 'rgba(255,255,255,.12)'; wx.lineWidth = 1; wx.stroke();
+    if (a > 0.045) {
+      wx.save(); wx.rotate((i + .5) * a);
+      const fs = Math.max(9, Math.min(R * .09, R * a * .42));
+      wx.font = `600 ${fs}px "Segoe UI",system-ui,sans-serif`;
+      wx.textAlign = 'right'; wx.textBaseline = 'middle';
+      wx.fillStyle = i === hi ? '#000' : '#e9e9e9';
+      let t = wheel.entries[i];
+      const max = R * .78;
+      while (t.length > 1 && wx.measureText(t).width > max) t = t.slice(0, -2) + '…';
+      wx.fillText(t, R * .93, 0);
+      wx.restore();
+    }
+  }
+  wx.restore();
+
+  // rim + hub
+  wx.beginPath(); wx.arc(cx, cy, R, 0, 6.283); wx.strokeStyle = 'rgba(255,255,255,.85)'; wx.lineWidth = Math.max(2, R * .012); wx.stroke();
+  wx.beginPath(); wx.arc(cx, cy, R * .09, 0, 6.283); wx.fillStyle = '#000'; wx.fill();
+  wx.strokeStyle = '#fff'; wx.lineWidth = 2; wx.stroke();
+  // pointer
+  wx.fillStyle = '#fff'; wx.shadowColor = 'rgba(255,255,255,.7)'; wx.shadowBlur = 14;
+  wx.beginPath(); wx.moveTo(cx, cy - R * .88); wx.lineTo(cx - R * .05, cy - R * 1.07); wx.lineTo(cx + R * .05, cy - R * 1.07); wx.closePath(); wx.fill();
+  wx.shadowBlur = 0;
+}
+
+const MODES = { pick: 'один победитель', drop: 'победитель выбывает с рулетки', knockout: 'на выбывание' };
+function setHeader() {
+  $('title').textContent = wheel ? wheel.name : '';
+  $('sub').textContent = wheel ? `${MODES[wheel.mode]} · в игре ${wheel.entries.length}` : '';
+}
+function banner(small, text, win) {
+  const b = $('big'); b.querySelector('small').textContent = small; b.querySelector('b').textContent = text;
+  b.classList.toggle('win', !!win); b.classList.add('on');
+}
+const hideBanner = () => $('big').classList.remove('on');
+
+function spinTo(ev) {
+  wheel = ev.wheel; hi = -1; spinning = true; hideBanner(); setHeader();
+  const n = wheel.entries.length, a = 360 / n;
+  const target = Math.ceil(rot / 360) * 360 + 360 * 7 + (360 - (ev.index + .5 + ev.jitter) * a);
+  const start = rot, t0 = performance.now();
+  (function step(now) {
+    const k = Math.min((now - t0) / ev.ms, 1);
+    rot = start + (target - start) * (1 - Math.pow(1 - k, 4));
+    draw();
+    if (k < 1) requestAnimationFrame(step);
+    else { hi = ev.index; draw(); }
+  })(t0);
+}
+
+function onEvent(ev) {
+  if (ev.type === 'state') {
+    if (spinning && ev.spinning) return;
+    spinning = false; wheel = ev.wheel; hi = -1;
+    if (wheel && wheel.winner) banner('Победитель', wheel.winner, true);
+    setHeader(); draw();
+  } else if (ev.type === 'spin') spinTo(ev);
+  else if (ev.type === 'result') {
+    spinning = false;
+    if (ev.final) banner('Победитель', ev.winner, true);
+    else banner(ev.mode === 'pick' ? 'Выпало' : 'Выбывает', ev.name, ev.mode === 'pick');
+  }
+}
+
+function connect() {
+  const es = new EventSource('/api/stream/' + key);
+  es.onmessage = e => onEvent(JSON.parse(e.data));
+  es.onerror = () => { es.close(); setTimeout(connect, 2000); };
+}
+resize(); connect();
+</script></body></html>
